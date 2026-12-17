@@ -1,4 +1,5 @@
 import { apiInitializer } from "discourse/lib/api";
+import CategoryList from "discourse/models/category-list";
 
 /**
  * This initializer modifies the CategoryList model to include project subcategories
@@ -13,33 +14,39 @@ function initialize(api) {
     return;
   }
 
-  // Override CategoryList.categoriesFrom to include project subcategories
-  api.modifyClass(
-    "model:category-list",
-    (Superclass) =>
-      class extends Superclass {
-        static categoriesFrom(store, result, parentCategory = null) {
-          // For subcategory pages, use the default behavior
-          if (parentCategory) {
-            return super.categoriesFrom(store, result, parentCategory);
-          }
+  // Core has no model API for static methods, and the category-list-attributes
+  // transformer misses the categories_and_* route and loadMore callers.
+  const originalCategoriesFrom = CategoryList.categoriesFrom;
 
-          // On the main categories page, the backend already filters to show
-          // project subcategories. We clear parent_category_id so they appear
-          // as top-level, but keep the original for the project badge.
-          const categories = result.category_list.categories.map((c) => {
-            const _original_parent_category_id = c.parent_category_id;
-            const parent_category_id = null;
-            return { ...c, _original_parent_category_id, parent_category_id };
-          });
+  CategoryList.categoriesFrom = function (
+    store,
+    result,
+    parentCategory = null
+  ) {
+    // For subcategory pages, use the default behavior
+    if (parentCategory) {
+      return originalCategoriesFrom.call(this, store, result, parentCategory);
+    }
 
-          const category_list = { ...result.category_list, categories };
-          const modifiedResult = { ...result, category_list };
+    // On the main categories page, the backend already filters to show
+    // project subcategories. We clear parent_category_id so they appear
+    // as top-level, but keep the original for the project badge.
+    const categories = result.category_list.categories.map((c) => {
+      const _original_parent_category_id = c.parent_category_id;
+      const parent_category_id = null;
+      return { ...c, _original_parent_category_id, parent_category_id };
+    });
 
-          return super.categoriesFrom(store, modifiedResult, parentCategory);
-        }
-      }
-  );
+    const category_list = { ...result.category_list, categories };
+    const modifiedResult = { ...result, category_list };
+
+    return originalCategoriesFrom.call(
+      this,
+      store,
+      modifiedResult,
+      parentCategory
+    );
+  };
 
   // Use the parent-category-row-class transformer to add a class indicating
   // these are displayed as top-level even though they originally had a parent

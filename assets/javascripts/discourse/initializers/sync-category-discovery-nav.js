@@ -1,5 +1,5 @@
 import { withPluginApi } from "discourse/lib/plugin-api";
-import { customNavItemHref } from "discourse/models/nav-item";
+import NavItem, { customNavItemHref } from "discourse/models/nav-item";
 
 /**
  * This initializer ensures that category discovery pages show the same
@@ -31,57 +31,46 @@ function initialize(api) {
     return null; // Use default href
   });
 
-  // Override NavItem.buildList to:
+  // Filter the nav items built by NavItem.buildList to:
   // 1. Keep "categories" visible on category pages
   // 2. Only show items from top_menu setting
-  api.modifyClass(
-    "model:nav-item",
-    (Superclass) =>
-      class extends Superclass {
-        static buildList(category, args) {
-          // Get items from parent implementation
-          let items = super.buildList(category, args);
+  api.registerValueTransformer("navigation-items", ({ value, context }) => {
+    const { category } = context;
 
-          // Filter to only include items that are in top_menu
-          // (This removes any items added due to category default_view
-          // or other sources that aren't in the global top_menu setting)
-          items = items.filter((item) => {
-            // Keep items that are in top_menu, or are extra nav items
-            // added by plugins (they have customFilter or customHref)
-            if (item.customFilter || item.customHref) {
-              return true;
-            }
-            return topMenuItems.has(item.name);
-          });
-
-          // If we're on a category page and "categories" is in top_menu,
-          // we need to manually add it back since super.buildList() filters
-          // it out when category is present
-          if (category && topMenuItems.has("categories")) {
-            // Check if categories item already exists
-            const hasCategories = items.some(
-              (item) => item.name === "categories"
-            );
-            if (!hasCategories) {
-              // Create a new categories NavItem for this category
-              const categoriesItem = Superclass.fromText("categories", {
-                category,
-              });
-              // Insert at the position matching its order in top_menu
-              const topMenuOrder = siteSettings.top_menu.split("|");
-              const categoriesIndex = topMenuOrder.indexOf("categories");
-              const isAfterCategories = ({ name }) =>
-                topMenuOrder.indexOf(name) > categoriesIndex;
-              const index = items.findIndex(isAfterCategories);
-              const pos = index === -1 ? items.length : index;
-              items.splice(pos, 0, categoriesItem);
-            }
-          }
-
-          return items;
-        }
+    // Filter to only include items that are in top_menu
+    // (This removes any items added due to category default_view
+    // or other sources that aren't in the global top_menu setting)
+    const items = value.filter((item) => {
+      // Keep items that are in top_menu, or are extra nav items
+      // added by plugins (they have customFilter or customHref)
+      if (item.customFilter || item.customHref) {
+        return true;
       }
-  );
+      return topMenuItems.has(item.name);
+    });
+
+    // If we're on a category page and "categories" is in top_menu,
+    // we need to manually add it back since NavItem.buildList() filters
+    // it out when category is present
+    if (category && topMenuItems.has("categories")) {
+      // Check if categories item already exists
+      const hasCategories = items.some((item) => item.name === "categories");
+      if (!hasCategories) {
+        // Create a new categories NavItem for this category
+        const categoriesItem = NavItem.fromText("categories", { category });
+        // Insert at the position matching its order in top_menu
+        const topMenuOrder = siteSettings.top_menu.split("|");
+        const categoriesIndex = topMenuOrder.indexOf("categories");
+        const isAfterCategories = ({ name }) =>
+          topMenuOrder.indexOf(name) > categoriesIndex;
+        const index = items.findIndex(isAfterCategories);
+        const pos = index === -1 ? items.length : index;
+        items.splice(pos, 0, categoriesItem);
+      }
+    }
+
+    return items;
+  });
 }
 
 export default {
